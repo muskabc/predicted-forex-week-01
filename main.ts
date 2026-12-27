@@ -1,18 +1,26 @@
-// Sandbox entrypoint: hand the bind receipt to the scorer, nothing else.
-// Reads PREDICTED.json beside this file (mounted at /bot) and writes it
-// byte-for-byte into the output directory the harness names.
+// Entrypoint used inside the scoring sandbox.
+//
+// Its whole job is delivery of the bind receipt: take PREDICTED.json from
+// the directory containing this file and place an identical copy in the
+// output folder named by the harness. No network, no transformation.
 import { chmodSync, copyFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const outDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
-mkdirSync(outDir, { recursive: true });
-const dest = join(outDir, 'PREDICTED.json');
-copyFileSync(join(here, 'PREDICTED.json'), dest);
+const sourceDir = dirname(fileURLToPath(import.meta.url));
+const destinationDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
+
+mkdirSync(destinationDir, { recursive: true });
+
+const receiptPath = join(destinationDir, 'PREDICTED.json');
+copyFileSync(join(sourceDir, 'PREDICTED.json'), receiptPath);
+
+// Permissions are a courtesy for whoever reads the output next; a failure
+// here does not undo the copy, so it is deliberately swallowed.
 try {
-  chmodSync(dest, 0o644);
+  chmodSync(receiptPath, 0o644);
 } catch {
-  // best effort only; the copy above is what counts
+  /* ignore */
 }
+
 console.log('PREDICTED.json copied to output');

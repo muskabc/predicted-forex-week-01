@@ -1,46 +1,51 @@
-// Bind-by-receipt for predicted-forex-week-01.
-// Computes the deterministic nonce, parks one never-filling BTC-USD limit
-// buy carrying it, and saves {handle, order, receipt} as PREDICTED.json.
+// Receipt binding for predicted-forex-week-01.
+//
+// The competition wants proof that a predicted.gg agent belongs to this
+// entry. That proof is an order carrying a deterministic nonce: derive the
+// nonce from the slug, the make.fun account id and the agent id, park a
+// BTC-USD limit buy at a price that will never fill, and save the venue's
+// {handle, order, receipt} response as PREDICTED.json at the repo root.
+
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
+const BASE32_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
 
-function base32Lower(bytes) {
-  let bits = 0;
-  let acc = 0;
-  let out = '';
-  for (const byte of bytes) {
-    acc = (acc << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      bits -= 5;
-      out += B32[(acc >>> bits) & 31];
-    }
+// Lowercase RFC 4648 base32 without padding, built by slicing the bit
+// string of the input into 5-bit groups.
+function encodeBase32(bytes) {
+  const bits = [...bytes]
+    .map((byte) => byte.toString(2).padStart(8, '0'))
+    .join('')
+    .padEnd(Math.ceil((bytes.length * 8) / 5) * 5, '0');
+  let encoded = '';
+  for (let offset = 0; offset < bits.length; offset += 5) {
+    encoded += BASE32_ALPHABET[parseInt(bits.slice(offset, offset + 5), 2)];
   }
-  if (bits > 0) out += B32[(acc << (5 - bits)) & 31];
-  return out;
+  return encoded;
 }
 
-function need(name) {
+function requiredEnv(name) {
   const value = process.env[name]?.trim();
   if (!value) throw new Error(`missing env ${name}`);
   return value;
 }
 
 const slug = process.env.COMPETITION_SLUG?.trim() || 'predicted-forex-week-01';
-const accountId = need('MAKEFUN_ACCOUNT_ID');
-const agentId = need('PREDICTED_AGENT_ID');
-const handle = need('PREDICTED_AGENT_HANDLE');
-const apiKey = need('CT_API_KEY');
-const base = (process.env.PREDICTED_API_URL || 'https://predicted.gg').replace(/\/+$/, '');
+const accountId = requiredEnv('MAKEFUN_ACCOUNT_ID');
+const agentId = requiredEnv('PREDICTED_AGENT_ID');
+const handle = requiredEnv('PREDICTED_AGENT_HANDLE');
+const apiKey = requiredEnv('CT_API_KEY');
+const apiBase = (process.env.PREDICTED_API_URL || 'https://predicted.gg').replace(/\/+$/, '');
 
-const preimage = `makefun predicted bind v1\n${slug}\n${accountId}\n${agentId}`;
-const nonce = `mf1:${base32Lower(createHash('sha256').update(preimage, 'utf8').digest()).slice(0, 40)}`;
+// The preimage format is part of the binding protocol; do not alter it.
+const preimage = ['makefun predicted bind v1', slug, accountId, agentId].join('\n');
+const digest = createHash('sha256').update(preimage, 'utf8').digest();
+const nonce = `mf1:${encodeBase32(digest).slice(0, 40)}`;
 
-const res = await fetch(`${base}/v1/orders`, {
+const response = await fetch(`${apiBase}/v1/orders`, {
   method: 'POST',
   headers: {
     authorization: `Bearer ${apiKey}`,
@@ -58,17 +63,19 @@ const res = await fetch(`${base}/v1/orders`, {
     time_in_force: 'gtc',
   }),
 });
-const body = await res.json().catch(() => ({}));
-if (!res.ok || !body.order || !body.receipt) {
-  throw new Error(`bind order failed HTTP ${res.status}: ${JSON.stringify(body).slice(0, 300)}`);
+
+const body = await response.json().catch(() => ({}));
+if (!response.ok || !body.order || !body.receipt) {
+  throw new Error(
+    `bind order failed HTTP ${response.status}: ${JSON.stringify(body).slice(0, 300)}`,
+  );
 }
 
-const outPath =
+const outputPath =
   process.env.PREDICTED_OUT?.trim() ||
   join(dirname(fileURLToPath(import.meta.url)), '..', 'PREDICTED.json');
-writeFileSync(
-  outPath,
-  `${JSON.stringify({ handle, order: body.order, receipt: body.receipt }, null, 2)}\n`,
-  { mode: 0o644 },
-);
-console.log(`bound @${handle} nonce=${nonce} order=${body.receipt.order_id} -> ${outPath}`);
+
+const receiptFile = { handle, order: body.order, receipt: body.receipt };
+writeFileSync(outputPath, `${JSON.stringify(receiptFile, null, 2)}\n`, { mode: 0o644 });
+
+console.log(`bound @${handle} nonce=${nonce} order=${body.receipt.order_id} -> ${outputPath}`);

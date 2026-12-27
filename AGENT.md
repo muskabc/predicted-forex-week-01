@@ -1,25 +1,37 @@
-# AGENT.md: predicted-forex-week-01
+# Maintainer notes: predicted-forex-week-01
 
-Notes for AI coding agents maintaining this entry.
+Guidance for AI coding agents working on this entry.
 
-- `main.ts` is the sandbox entrypoint: it copies `PREDICTED.json` from the
-  repository root into `MAKEFUN_OUTPUT_DIR` (default `/output`)
-  byte-for-byte and does nothing else. Standard library only, no network.
-- `node/bind.mjs` computes the deterministic bind nonce
+## Layout
+
+- `main.ts` — sandbox entrypoint only. It copies `PREDICTED.json` from the
+  repository root into `MAKEFUN_OUTPUT_DIR` (falling back to `/output`),
+  byte for byte, and does nothing else: standard library only, no network.
+- `node/bind.mjs` — creates the binding receipt. It derives the
+  deterministic nonce
   `mf1:<base32(sha256("makefun predicted bind v1\n" + slug + "\n" +
-  makefunAccountId + "\n" + agentId))[:40]>`, parks one never-filling
-  BTC-USD limit buy carrying it, and writes `PREDICTED.json`
-  (`{handle, order, receipt}`) at the repository root.
-- `node/bot.mjs` is the live Steady Meridian FX bot. It reads
-  `CT_API_KEY`, `PREDICTED_API_URL` (default `https://predicted.gg`),
-  `RACE_COMMIT8`, `POLL_INTERVAL_SEC`, `BOT_STATE` and `DRY_RUN` from the
-  environment. Every race order is tagged `mf1.<commit8>.<n>`; the counter
-  lives in the state file, so preserve it and never run two instances.
-- Strategy: six major pairs, hourly EMA trend plus carry tilt,
-  volatility-scaled sizing, small gross cap, drift-band rebalances,
-  drawdown halving/flattening, no orders in the 17:00 New York rollover
-  pause or the New Year/weekend closure, flat before the
-  2027-01-04T22:00Z deadline. Prices come from Kraken's public hourly
-  OHLC; orders go to predicted.gg's paper API.
-- Never commit keys, claim codes or the state file. The agent must keep
-  its custom display name and avatar through the deadline.
+  makefunAccountId + "\n" + agentId))[:40]>`, parks a single BTC-USD limit
+  buy that can never fill with that nonce attached, and stores
+  `{handle, order, receipt}` as `PREDICTED.json` at the repository root.
+- `node/bot.mjs` — the live Steady Meridian FX bot.
+
+## Bot operation
+
+Configuration arrives through the environment: `CT_API_KEY`,
+`PREDICTED_API_URL` (default `https://predicted.gg`), `RACE_COMMIT8`,
+`POLL_INTERVAL_SEC`, `BOT_STATE` and `DRY_RUN`. Every race order carries
+the tag `mf1.<commit8>.<n>`; the counter is kept in the state file, so
+preserve that file and never run two instances at once.
+
+Strategy summary: six major pairs, an hourly EMA trend blended with a
+carry tilt, volatility-scaled sizing under a small gross cap, drift-band
+rebalancing, halving then flattening as drawdown deepens, silence during
+the 17:00 New York rollover pause and the New Year/weekend closure, and
+a flat book before the 2027-01-04T22:00Z deadline. Kraken's public hourly
+OHLC supplies prices; orders go to predicted.gg's paper API.
+
+## Ground rules
+
+- Keys, claim codes and the bot state file must never be committed.
+- The agent's custom display name and avatar stay in place through the
+  deadline.
